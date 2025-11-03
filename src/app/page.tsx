@@ -1,65 +1,193 @@
-import Image from "next/image";
+'use client'
 
-export default function Home() {
+import { useEffect, useState } from 'react'
+import { connectWallet, getReadContract, getWriteContract } from '@/lib/web3'
+
+export default function Page() {
+  const [hasMM, setHasMM] = useState<boolean>(false)
+  const [account, setAccount] = useState<string>('')
+  const [likes, setLikes] = useState<string>('0')
+  const [hasLiked, setHasLiked] = useState<boolean>(false)
+  const [loading, setLoading] = useState<boolean>(false)
+  const [msg, setMsg] = useState<string>('')
+
+  async function refresh(target?: string) {
+    try {
+      const read = await getReadContract()
+      const total = await read.likes()
+      setLikes(total.toString())
+      const addr = target ?? account
+      if (addr) {
+        const hl = await read.hasLiked(addr)
+        setHasLiked(hl)
+      }
+    } catch (e: any) {
+      setMsg(e?.message ?? String(e))
+    }
+  }
+
+  async function onConnect() {
+    try {
+      const acc = await connectWallet()
+      setAccount(acc)
+      setMsg('지갑 연결 완료')
+      await refresh(acc)
+    } catch (e: any) {
+      setMsg(e?.message ?? String(e))
+    }
+  }
+
+  async function onLike() {
+    try {
+      setLoading(true)
+      setMsg('트랜잭션 전송 중...')
+      const write = await getWriteContract()
+      const tx = await write.like()
+      setMsg('확정 대기 중...')
+      await tx.wait()
+      setMsg('좋아요 성공!')
+      await refresh()
+    } catch (e: any) {
+      setMsg(e?.message ?? String(e))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const eth = (window as any).ethereum
+    setHasMM(!!eth)
+    if (!eth) return
+    const handle = () => location.reload()
+    eth.on?.('accountsChanged', handle)
+    eth.on?.('chainChanged', handle)
+    return () => {
+      eth.removeListener?.('accountsChanged', handle)
+      eth.removeListener?.('chainChanged', handle)
+    }
+  }, [])
+
+  useEffect(() => {
+    refresh()
+  }, [account])
+
+  const disabled = !account || hasLiked || loading
+  const disabledReason = !account
+    ? '지갑 미연결'
+    : hasLiked
+    ? '이미 좋아요 완료'
+    : loading
+    ? '전송 중'
+    : ''
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        background: '#f9fafb',
+        fontFamily: 'system-ui, sans-serif',
+        color: '#111', // ✅ 전체 기본 글자색 진한 검정
+      }}
+    >
+      <div
+        style={{
+          width: 420,
+          background: 'white',
+          borderRadius: 16,
+          padding: 24,
+          boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
+          textAlign: 'center',
+        }}
+      >
+        <h1 style={{ marginBottom: 8, color: '#000' }}>👍 Like Button </h1>
+        <p style={{ marginBottom: 4, color: '#000' }}>
+          정보보호학과 92313506 이서진
+        </p>
+        <p style={{ marginBottom: 4, color: '#000' }}>
+          지갑당 한 번만 좋아요를 누를 수 있어요
+        </p>
+        <p style={{ marginBottom: 16, color: '#111' }}>(Sepolia)</p>
+
+        {!hasMM && (
+          <p style={{ color: '#b91c1c', marginBottom: 12 }}>
+            MetaMask가 설치된 브라우저(예: Chrome)로 열어주세요.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+        )}
+
+        {account ? (
+          <p style={{ fontSize: 13, color: '#111', marginBottom: 12 }}>
+            연결된 지갑: <b>{account}</b>
+          </p>
+        ) : (
+          <button
+            onClick={onConnect}
+            style={{
+              marginBottom: 16,
+              padding: '10px 16px',
+              borderRadius: 8,
+              border: 'none',
+              background: '#16a34a',
+              color: 'white',
+              cursor: 'pointer',
+              fontWeight: 600,
+            }}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            MetaMask 연결
+          </button>
+        )}
+
+        <p style={{ color: '#000' }}>
+          총 좋아요 수: <b>{likes}</b>
+        </p>
+        <p style={{ color: '#000' }}>
+          내 상태: <b>{hasLiked ? '이미 좋아요 완료' : '아직 안눌렀음'}</b>
+        </p>
+
+        <button
+          onClick={onLike}
+          disabled={disabled}
+          style={{
+            marginTop: 16,
+            padding: '10px 16px',
+            borderRadius: 8,
+            border: 'none',
+            background: disabled ? '#9ca3af' : '#3b82f6',
+            color: 'white',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          {hasLiked
+            ? '이미 눌렀습니다'
+            : loading
+            ? '전송 중...'
+            : '좋아요 누르기'}
+        </button>
+
+        {disabled && !loading && (
+          <p style={{ marginTop: 8, fontSize: 12, color: '#222' }}>
+            비활성 사유: {disabledReason}
+          </p>
+        )}
+
+        {msg && (
+          <p
+            style={{
+              marginTop: 16,
+              fontSize: 13,
+              background: '#f3f4f6',
+              padding: 10,
+              borderRadius: 8,
+              color: '#000', // ✅ 메시지도 검정
+            }}
           >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+            {msg}
+          </p>
+        )}
+      </div>
+    </main>
+  )
 }
